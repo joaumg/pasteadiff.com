@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>pasteadiff — a fast, private diff viewer</title>
+<meta name="description" content="Paste or drop a git diff and get a fast, beautiful diff viewer. Split and unified views, word-level highlights and syntax coloring. Nothing is uploaded — it all runs in your browser.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b0d10" id="meta-theme">
+<meta property="og:title" content="pasteadiff — a fast, private diff viewer">
+<meta property="og:description" content="Paste a diff. See it clearly. A fast, client-side git diff viewer.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pasteadiff.com/">
+<link rel="canonical" href="https://pasteadiff.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script>
+  /* Set the theme before first paint so there is no flash. */
+  (function () {
+    try {
+      var t = localStorage.getItem('pd-theme');
+      if (t !== 'light' && t !== 'dark') {
+        t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<div class="app">
+
+  <header class="appbar">
+    <a class="brand" href="./" id="brand" aria-label="pasteadiff home">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.75" y="4.25" width="18.5" height="15.5" rx="3.25" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/>
+        <path d="M7.5 8.75h3.25M7.5 12h3.25M7.5 15.25h2.25" stroke="var(--del)" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M13.25 8.75H17M13.25 12H17M13.25 15.25h2.75" stroke="var(--add)" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">paste<span class="brand-a">a</span>diff</span>
+    </a>
+
+    <div class="headstats" id="headstats" hidden>
+      <span id="stat-files">0 files</span>
+      <span class="hs-sep"></span>
+      <span class="add" id="stat-add">+0</span>
+      <span class="del" id="stat-del">−0</span>
+    </div>
+
+    <div class="grow"></div>
+
+    <div class="actions" id="actions">
+      <div class="seg" role="group" aria-label="View mode">
+        <button type="button" data-mode="split">Split</button>
+        <button type="button" data-mode="unified">Unified</button>
+      </div>
+      <button class="iconbtn" id="btn-wrap" type="button" aria-pressed="false" title="Wrap long lines (w)" aria-label="Wrap long lines">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 5v4.6a3 3 0 0 1-3 3H4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m7.6 9.4-3.2 3.2 3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 5h13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".45"/></svg>
+      </button>
+      <button class="iconbtn" id="btn-theme" type="button" title="Toggle theme (t)" aria-label="Toggle theme">
+        <svg class="ic-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 1.8v1.7M10 16.5v1.7M1.8 10h1.7M16.5 10h1.7M4.2 4.2l1.2 1.2M14.6 14.6l1.2 1.2M15.8 4.2l-1.2 1.2M5.4 14.6l-1.2 1.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg class="ic-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="iconbtn" id="btn-share" type="button" title="Copy a link that contains this diff" aria-label="Copy shareable link">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.2 11.8a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-1 1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M11.8 8.2a3 3 0 0 0-4.2 0l-2.3 2.3a3 3 0 0 0 4.2 4.2l1-1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+      <button class="btn" id="btn-new" type="button">New diff</button>
+    </div>
+  </header>
+
+  <div class="main">
+
+    <!-- ── Landing / empty state ─────────────────────────────────────── -->
+    <main class="empty" id="empty">
+      <div class="empty-glow" aria-hidden="true"></div>
+      <div class="hero">
+        <div class="eyebrow"><span class="live-dot"></span>No server. No upload. No sign-in.</div>
+        <h1>Paste a diff.<br><em>See it clearly.</em></h1>
+        <p class="lede">A fast, private git diff viewer. Drop anything in and read it side by side, word by word — with the real line numbers.</p>
+
+        <div class="dropcard" id="dropcard" role="button" tabindex="0" aria-label="Choose a diff file or drop one here">
+          <div class="dc-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4L8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 14.5v3.25A2.25 2.25 0 0 0 5.75 20h12.5a2.25 2.25 0 0 0 2.25-2.25V14.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </div>
+          <div class="dc-text">
+            <strong>Drop a diff file here</strong>
+            <span>or paste anywhere with <kbd class="kbd-mod">⌘</kbd><kbd>V</kbd></span>
+          </div>
+          <div class="dc-actions">
+            <button class="btn" id="btn-paste" type="button">Paste</button>
+            <button class="btn ghost" id="btn-file" type="button">Choose file</button>
+          </div>
+        </div>
+
+        <button class="sample-link" id="btn-sample" type="button">
+          <span>or try a sample diff</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
+        <ul class="features">
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Split &amp; unified</li>
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Word-level highlights</li>
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Syntax coloring</li>
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Zero dependencies</li>
+        </ul>
+      </div>
+    </main>
+
+    <!-- ── Diff workspace ────────────────────────────────────────────── -->
+    <div class="workspace" id="workspace" hidden>
+      <div class="scrim" id="scrim" hidden></div>
+
+      <aside class="sidebar" id="sidebar" aria-label="Changed files">
+        <div class="sb-head">
+          <span class="sb-title">Files</span>
+          <span class="sb-count" id="sb-count">0</span>
+        </div>
+        <div class="sb-filter">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <input id="filefilter" type="search" placeholder="Filter files" autocomplete="off" spellcheck="false" aria-label="Filter files">
+        </div>
+        <div class="filelist" id="filelist"></div>
+      </aside>
+
+      <div class="pane">
+        <div class="subbar">
+          <button class="iconbtn only-mobile" id="btn-files" type="button" aria-label="Show files" aria-expanded="false">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <button class="crumb" id="crumb" type="button" title="Scroll to this file">
+            <span class="cr-stat" id="crumb-stat"></span>
+            <span class="cr-path" id="crumb-path">—</span>
+          </button>
+          <div class="grow"></div>
+          <div class="finder" id="finder">
+            <svg class="finder-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <input id="search" type="search" placeholder="Find in diff" autocomplete="off" spellcheck="false" aria-label="Find in diff">
+            <span class="finder-count" id="finder-count"></span>
+            <button class="mini" id="find-prev" type="button" title="Previous match (p)" aria-label="Previous match" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="mini" id="find-next" type="button" title="Next match (n)" aria-label="Next match" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <button class="iconbtn" id="btn-help" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8.1 7.7a1.95 1.95 0 1 1 2.9 1.7c-.6.35-1 .8-1 1.5v.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="14" r=".95" fill="currentColor"/></svg>
+          </button>
+        </div>
+
+        <div class="scroller" id="scroller" tabindex="-1">
+          <div class="spacer" id="spacer"></div>
+          <div class="content" id="content"></div>
+        </div>
+
+        <div class="statusbar">
+          <span id="sb-files">—</span>
+          <span class="sb-sep">·</span>
+          <span id="sb-lines">—</span>
+          <span class="sb-sep">·</span>
+          <span id="sb-changed">—</span>
+          <span class="grow"></span>
+          <span class="sb-private">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.4" y="7" width="9.2" height="6.2" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.7 7V5.3a2.3 2.3 0 0 1 4.6 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+            100% in your browser
+          </span>
+          <span class="sb-sep">·</span>
+          <span id="sb-time">—</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="dropoverlay" id="dropoverlay" hidden>
+  <div class="do-inner">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0 4 4m-4-4L8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 14.5v3.25A2.25 2.25 0 0 0 5.75 20h12.5a2.25 2.25 0 0 0 2.25-2.25V14.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <strong>Drop to view the diff</strong>
+    <span>.diff · .patch · .txt</span>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<input type="file" id="fileinput" accept=".diff,.patch,.txt,text/plain" multiple hidden>
+
+<dialog class="help" id="help" aria-labelledby="help-title">
+  <div class="help-head">
+    <h2 id="help-title">Keyboard shortcuts</h2>
+    <form method="dialog"><button class="iconbtn" aria-label="Close">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button></form>
+  </div>
+  <div class="help-grid">
+    <div><span>Paste a diff</span><span><kbd class="kbd-mod">⌘</kbd><kbd>V</kbd></span></div>
+    <div><span>Find in diff</span><span><kbd>/</kbd></span></div>
+    <div><span>Next / previous match</span><span><kbd>n</kbd> <kbd>p</kbd></span></div>
+    <div><span>Next / previous file</span><span><kbd>]</kbd> <kbd>[</kbd></span></div>
+    <div><span>Split view</span><span><kbd>s</kbd></span></div>
+    <div><span>Unified view</span><span><kbd>u</kbd></span></div>
+    <div><span>Wrap long lines</span><span><kbd>w</kbd></span></div>
+    <div><span>Toggle theme</span><span><kbd>t</kbd></span></div>
+    <div><span>This dialog</span><span><kbd>?</kbd></span></div>
+    <div><span>Dismiss</span><span><kbd>Esc</kbd></span></div>
+  </div>
+  <p class="help-foot">Your diff never leaves this tab. Everything is parsed and rendered locally.</p>
+</dialog>
+
+<noscript>
+  <div class="noscript">pasteadiff needs JavaScript — the diff is parsed locally, so there is no server doing the work.</div>
+</noscript>
+
+<script src="js/highlight.js" defer></script>
+<script src="js/worddiff.js" defer></script>
+<script src="js/parse.js" defer></script>
+<script src="js/virtual.js" defer></script>
+<script src="js/render.js" defer></script>
+<script src="js/sample.js" defer></script>
+<script src="js/app.js" defer></script>
+</body>
+</html>
