@@ -182,6 +182,9 @@
     const upperTypes = !!cfg.upperTypes;
     const rustLifetime = !!cfg.rustLifetime;
     const atRules = !!cfg.atRules;
+    const preproc = !!cfg.preproc;
+    const jsonKeys = !!cfg.jsonKeys;
+    const template = !!cfg.template;
 
     return function scan(line) {
       const toks = [];
@@ -193,6 +196,29 @@
         const code = line.charCodeAt(i);
 
         if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
+
+        /* C-family preprocessor directive at the start of the line. */
+        if (preproc && c === '#' && line.slice(0, i).trim() === '') {
+          let j = i + 1;
+          while (j < n && (line[j] === ' ' || line[j] === '\t')) j++;
+          let k = j;
+          while (k < n && isIdentPart(line.charCodeAt(k))) k++;
+          toks.push({ start: i, end: k, cls: 'kw' });
+          i = k;
+          const directive = line.slice(j, k);
+          if (/^include(_next)?$/.test(directive)) {
+            let p = i;
+            while (p < n && (line[p] === ' ' || line[p] === '\t')) p++;
+            if (line[p] === '<') {
+              let q = p + 1;
+              while (q < n && line[q] !== '>') q++;
+              if (q < n) q++;
+              toks.push({ start: p, end: q, cls: 'str' });
+              i = q;
+            }
+          }
+          continue;
+        }
 
         if (lineComments) {
           let hit = false;
@@ -210,6 +236,18 @@
           const stop = e === -1 ? n : e + block[1].length;
           toks.push({ start: i, end: stop, cls: 'com' });
           i = stop;
+          continue;
+        }
+
+        if (template && c === '`') {
+          let j = i + 1;
+          while (j < n) {
+            if (line[j] === '\\') { j += 2; continue; }
+            if (line[j] === '`') { j++; break; }
+            j++;
+          }
+          toks.push({ start: i, end: j, cls: 'str' });
+          i = j;
           continue;
         }
 
@@ -235,7 +273,13 @@
             if (line[j] === c) { j++; break; }
             j++;
           }
-          toks.push({ start: i, end: j, cls: 'str' });
+          let cls = 'str';
+          if (jsonKeys) {
+            let p = j;
+            while (p < n && (line[p] === ' ' || line[p] === '\t')) p++;
+            if (line[p] === ':') cls = 'key';
+          }
+          toks.push({ start: i, end: j, cls: cls });
           i = j;
           continue;
         }
@@ -348,6 +392,377 @@
       }
       if (p < n) p += (line[p] === '/' ? 2 : 1);
       i = p;
+    }
+    return toks;
+  }
+
+  /* JSX / TSX — a code scanner with markup regions for tags. */
+  function isJSXStart(line, i) {
+    const n = line.length;
+    let j = i + 1;
+    if (j >= n) return false;
+
+    const next = line[j];
+    if (next === '>') return true;
+    let closing = false;
+    if (next === '/') {
+      closing = true;
+      j++;
+      if (line[j] === '>') return true;
+    }
+    if (!isIdentStart(line.charCodeAt(j))) return false;
+
+    let k = j;
+    while (k < n && (isIdentPart(line.charCodeAt(k)) || line[k] === '.' ||
+        line[k] === ':' || line[k] === '-')) k++;
+    if (k === j) return false;
+    if (closing) return true;
+
+    let p = i - 1;
+    while (p >= 0 && (line[p] === ' ' || line[p] === '\t')) p--;
+    if (p < 0) return true;
+
+    const pc = line[p];
+    if ('(={[,?:>!&|;'.indexOf(pc) !== -1) return true;
+
+    if (isIdentPart(line.charCodeAt(p))) {
+      let q = p;
+      while (q >= 0 && isIdentPart(line.charCodeAt(q))) q--;
+      const word = line.slice(q + 1, p + 1);
+      return word === 'return' || word === 'yield' || word === 'case' || word === 'default';
+    }
+    return false;
+  }
+
+  function scanBalanced(line, start, open, close) {
+    const n = line.length;
+    let depth = 0;
+    for (let i = start; i < n; i++) {
+      const c = line[i];
+      if (c === '"' || c === "'" || c === '`') {
+        let q = i + 1;
+        while (q < n) {
+          if (line[q] === '\\') { q += 2; continue; }
+          if (line[q] === c) { q++; break; }
+          q++;
+        }
+        i = q - 1;
+        continue;
+      }
+      if (c === open) depth++;
+      else if (c === close) {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return n;
+  }
+
+  function scanExpression(line, from, to, toks, base) {
+    if (to <= from) return;
+    const sub = base(line.slice(from, to));
+    for (let i = 0; i < sub.length; i++) {
+      toks.push({ start: sub[i].start + from, end: sub[i].end + from, cls: sub[i].cls });
+    }
+  }
+
+  function scanJSXTag(line, i, toks, base) {
+    const n = line.length;
+    let j = i + 1;
+    let closing = false;
+    if (line[j] === '/') { closing = true; j++; }
+
+    let k = j;
+    while (k < n && (isIdentPart(line.charCodeAt(k)) || line[k] === '.' ||
+        line[k] === ':' || line[k] === '-')) k++;
+    toks.push({ start: i, end: k, cls: 'tag' });
+    j = k;
+
+    let selfClosing = false;
+    while (j < n) {
+      const c = line[j];
+      if (c === '>') { j++; break; }
+      if (c === '/' && line[j + 1] === '>') { selfClosing = true; j += 2; break; }
+      if (c === ' ' || c === '\t') { j++; continue; }
+      if (c === '{') {
+        const end = scanBalanced(line, j, '{', '}');
+        toks.push({ start: j, end: j + 1, cls: 'op' });
+        scanExpression(line, j + 1, Math.max(j + 1, end - 1), toks, base);
+        if (end > j + 1) toks.push({ start: end - 1, end: end, cls: 'op' });
+        j = end;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        let q = j + 1;
+        while (q < n) {
+          if (line[q] === '\\') { q += 2; continue; }
+          if (line[q] === c) { q++; break; }
+          q++;
+        }
+        toks.push({ start: j, end: q, cls: 'str' });
+        j = q;
+        continue;
+      }
+      if (c === '=') {
+        toks.push({ start: j, end: j + 1, cls: 'op' });
+        j++;
+        continue;
+      }
+      if (isIdentStart(line.charCodeAt(j))) {
+        let q = j + 1;
+        while (q < n && (isIdentPart(line.charCodeAt(q)) || line[q] === '-' ||
+            line[q] === ':' || line[q] === '.')) q++;
+        toks.push({ start: j, end: q, cls: 'attr' });
+        j = q;
+        continue;
+      }
+      j++;
+    }
+    return { end: j, selfClosing: selfClosing || closing };
+  }
+
+  function makeJSX(base) {
+    function scanAttributeLine(line, start, toks) {
+      const n = line.length;
+      let j = start;
+      while (j < n) {
+        const c = line[j];
+        if (c === ' ' || c === '\t') { j++; continue; }
+        if (c === '=') {
+          toks.push({ start: j, end: j + 1, cls: 'op' });
+          j++;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          let q = j + 1;
+          while (q < n) {
+            if (line[q] === '\\') { q += 2; continue; }
+            if (line[q] === c) { q++; break; }
+            q++;
+          }
+          toks.push({ start: j, end: q, cls: 'str' });
+          j = q;
+          continue;
+        }
+        if (c === '{') {
+          const end = scanBalanced(line, j, '{', '}');
+          toks.push({ start: j, end: j + 1, cls: 'op' });
+          scanExpression(line, j + 1, Math.max(j + 1, end - 1), toks, base);
+          if (end > j + 1) toks.push({ start: end - 1, end: end, cls: 'op' });
+          j = end;
+          continue;
+        }
+        if (isIdentStart(line.charCodeAt(j))) {
+          let q = j + 1;
+          while (q < n && (isIdentPart(line.charCodeAt(q)) || line[q] === '-' ||
+              line[q] === ':' || line[q] === '.')) q++;
+          toks.push({ start: j, end: q, cls: 'attr' });
+          j = q;
+          continue;
+        }
+        j++;
+      }
+    }
+
+    return function scan(line) {
+      const toks = [];
+      const n = line.length;
+
+      /* Continuation line of a multi-line opening tag. */
+      if (line.indexOf('<') === -1 &&
+          /^\s{2,}[A-Za-z_$][\w$:-]*\s*=\s*[{'"']/.test(line)) {
+        scanAttributeLine(line, 0, toks);
+        return toks;
+      }
+
+      let i = 0;
+      let seg = 0;
+      let plain = false;
+
+      function flush(end) {
+        if (end > seg) {
+          const sub = base(line.slice(seg, end));
+          for (let t = 0; t < sub.length; t++) {
+            toks.push({ start: sub[t].start + seg, end: sub[t].end + seg, cls: sub[t].cls });
+          }
+        }
+        seg = end;
+      }
+
+      while (i < n) {
+        if (plain) {
+          if (line[i] === '<' && isJSXStart(line, i)) {
+            plain = false;
+            flush(i);
+            const tag = scanJSXTag(line, i, toks, base);
+            i = tag.end;
+            seg = i;
+            plain = !tag.selfClosing;
+          } else if (line[i] === '{') {
+            const end = scanBalanced(line, i, '{', '}');
+            flush(i);
+            toks.push({ start: i, end: i + 1, cls: 'op' });
+            scanExpression(line, i + 1, Math.max(i + 1, end - 1), toks, base);
+            if (end > i + 1) toks.push({ start: end - 1, end: end, cls: 'op' });
+            i = end;
+            seg = i;
+          } else {
+            i++;
+          }
+          continue;
+        }
+
+        if (line[i] === '<' && isJSXStart(line, i)) {
+          flush(i);
+          const tag = scanJSXTag(line, i, toks, base);
+          i = tag.end;
+          seg = i;
+          plain = !tag.selfClosing;
+        } else {
+          i++;
+        }
+      }
+      flush(n);
+      return toks;
+    };
+  }
+
+  /* Dockerfile */
+  const K_DOCKER = set('from run cmd label maintainer expose env add copy ' +
+    'entrypoint volume user workdir arg onbuild stopsignal healthcheck shell as');
+
+  function scanDockerfile(line) {
+    const toks = [];
+    const n = line.length;
+    let i = 0;
+    while (i < n && (line[i] === ' ' || line[i] === '\t')) i++;
+    if (i >= n) return toks;
+
+    if (line[i] === '#') {
+      toks.push({ start: i, end: n, cls: 'com' });
+      return toks;
+    }
+
+    let j = i;
+    while (j < n && /[A-Za-z]/.test(line[j])) j++;
+    if (K_DOCKER.has(line.slice(i, j).toLowerCase())) {
+      toks.push({ start: i, end: j, cls: 'kw' });
+      i = j;
+    }
+
+    while (i < n) {
+      const c = line[i];
+      if (c === ' ' || c === '\t') { i++; continue; }
+      if (c === '#' && (line[i - 1] === ' ' || line[i - 1] === '\t')) {
+        toks.push({ start: i, end: n, cls: 'com' });
+        break;
+      }
+      if (c === '"' || c === "'") {
+        let k = i + 1;
+        while (k < n) {
+          if (line[k] === '\\') { k += 2; continue; }
+          if (line[k] === c) { k++; break; }
+          k++;
+        }
+        toks.push({ start: i, end: k, cls: 'str' });
+        i = k;
+        continue;
+      }
+      if (c === '-' && line[i + 1] === '-') {
+        let k = i + 2;
+        while (k < n && line[k] !== ' ' && line[k] !== '=') k++;
+        toks.push({ start: i, end: k, cls: 'attr' });
+        i = k;
+        continue;
+      }
+      if (isDigit(line.charCodeAt(i))) {
+        let k = i + 1;
+        while (k < n && /[0-9a-zA-Z_.-]/.test(line[k])) k++;
+        toks.push({ start: i, end: k, cls: 'num' });
+        i = k;
+        continue;
+      }
+      if (isIdentStart(line.charCodeAt(i))) {
+        let k = i + 1;
+        while (k < n && isIdentPart(line.charCodeAt(k))) k++;
+        if (line.slice(i, k).toLowerCase() === 'as') {
+          toks.push({ start: i, end: k, cls: 'kw' });
+        }
+        i = k;
+        continue;
+      }
+      i++;
+    }
+    return toks;
+  }
+
+  /* TOML / INI */
+  function scanTOML(line) {
+    const toks = [];
+    const n = line.length;
+    let i = 0;
+    while (i < n && (line[i] === ' ' || line[i] === '\t')) i++;
+    if (i >= n) return toks;
+
+    if (line[i] === '#' || line[i] === ';') {
+      toks.push({ start: i, end: n, cls: 'com' });
+      return toks;
+    }
+
+    if (line[i] === '[') {
+      let k = i;
+      while (k < n && line[k] !== ']') k++;
+      if (k < n) {
+        while (k < n && line[k] === ']') k++;
+        toks.push({ start: i, end: k, cls: 'head' });
+        i = k;
+      }
+      while (i < n && (line[i] === ' ' || line[i] === '\t')) i++;
+      if (line[i] === '#') toks.push({ start: i, end: n, cls: 'com' });
+      return toks;
+    }
+
+    const km = /^([A-Za-z0-9_.-]+)(\s*=)/.exec(line.slice(i));
+    if (km) {
+      toks.push({ start: i, end: i + km[1].length, cls: 'key' });
+      i += km[0].length;
+    }
+
+    while (i < n) {
+      const c = line[i];
+      if (c === ' ' || c === '\t') { i++; continue; }
+      if ((c === '#' || c === ';') && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) {
+        toks.push({ start: i, end: n, cls: 'com' });
+        break;
+      }
+      if (c === '"' || c === "'") {
+        let k = i + 1;
+        while (k < n) {
+          if (line[k] === '\\') { k += 2; continue; }
+          if (line[k] === c) { k++; break; }
+          k++;
+        }
+        toks.push({ start: i, end: k, cls: 'str' });
+        i = k;
+        continue;
+      }
+      if (isDigit(line.charCodeAt(i)) || (c === '-' && isDigit(line.charCodeAt(i + 1)))) {
+        let k = i + 1;
+        while (k < n && /[0-9a-zA-Z_.:+-]/.test(line[k])) k++;
+        toks.push({ start: i, end: k, cls: 'num' });
+        i = k;
+        continue;
+      }
+      if (isIdentStart(line.charCodeAt(i))) {
+        let k = i + 1;
+        while (k < n && isIdentPart(line.charCodeAt(k))) k++;
+        if (/^(true|false|inf|nan)$/i.test(line.slice(i, k))) {
+          toks.push({ start: i, end: k, cls: 'const' });
+        }
+        i = k;
+        continue;
+      }
+      i++;
     }
     return toks;
   }
@@ -482,40 +897,66 @@
   function scanYAML(line) {
     const toks = [];
     const n = line.length;
-    const trimmed = line.replace(/^\s+/, '');
-    const indent = n - trimmed.length;
-    if (trimmed.startsWith('#')) {
-      toks.push({ start: indent, end: n, cls: 'com' });
+    let i = 0;
+    while (i < n && (line[i] === ' ' || line[i] === '\t')) i++;
+    if (i >= n) return toks;
+
+    if (line[i] === '#') {
+      toks.push({ start: i, end: n, cls: 'com' });
       return toks;
     }
-    if (trimmed.startsWith('---') || trimmed.startsWith('...')) {
-      toks.push({ start: indent, end: n, cls: 'com' });
+    if (line.startsWith('---', i) || line.startsWith('...', i)) {
+      toks.push({ start: i, end: n, cls: 'com' });
       return toks;
     }
-    const kv = /^([-]?\s*)([A-Za-z0-9_.\/-]+)(\s*:)(\s|$)/.exec(trimmed);
-    if (kv) {
-      const off = indent + kv[1].length;
-      toks.push({ start: off, end: off + kv[2].length, cls: 'key' });
-      const rest = indent + kv[0].length;
-      if (rest < n) {
-        const v = trimmed.slice(kv[0].length);
-        if (/^(true|false|null|yes|no|~)/i.test(v)) toks.push({ start: rest, end: n, cls: 'const' });
-        else if (/^-?\d/.test(v)) toks.push({ start: rest, end: n, cls: 'num' });
-        else if (/^["']/.test(v)) toks.push({ start: rest, end: n, cls: 'str' });
+
+    if (line[i] === '-' && (i + 1 >= n || line[i + 1] === ' ' || line[i + 1] === '\t')) {
+      toks.push({ start: i, end: i + 1, cls: 'kw' });
+      i++;
+      while (i < n && (line[i] === ' ' || line[i] === '\t')) i++;
+    }
+
+    const km = /^([A-Za-z0-9_.\/-]+)(\s*:)(?=\s|$)/.exec(line.slice(i));
+    if (km) {
+      toks.push({ start: i, end: i + km[1].length, cls: 'key' });
+      i += km[0].length;
+    }
+
+    while (i < n) {
+      const c = line[i];
+      if (c === ' ' || c === '\t') { i++; continue; }
+      if (c === '#' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) {
+        toks.push({ start: i, end: n, cls: 'com' });
+        break;
       }
-      return toks;
-    }
-    if (/^\s*-\s/.test(line)) {
-      const d = line.indexOf('-');
-      toks.push({ start: d, end: d + 1, cls: 'kw' });
-    }
-    const hash = line.indexOf(' #');
-    if (hash !== -1) {
-      toks.push({ start: hash + 1, end: n, cls: 'com' });
-    }
-    if (/\b(true|false|null|yes|no)\b/i.test(line)) {
-      const m = /\b(true|false|null|yes|no)\b/i.exec(line);
-      if (m) toks.push({ start: m.index, end: m.index + m[1].length, cls: 'const' });
+      if (c === '"' || c === "'") {
+        let k = i + 1;
+        while (k < n) {
+          if (line[k] === '\\') { k += 2; continue; }
+          if (line[k] === c) { k++; break; }
+          k++;
+        }
+        toks.push({ start: i, end: k, cls: 'str' });
+        i = k;
+        continue;
+      }
+      if (isDigit(line.charCodeAt(i)) || (c === '-' && isDigit(line.charCodeAt(i + 1)))) {
+        let k = i + 1;
+        while (k < n && /[0-9a-zA-Z_.:+-]/.test(line[k])) k++;
+        toks.push({ start: i, end: k, cls: 'num' });
+        i = k;
+        continue;
+      }
+      if (isIdentStart(line.charCodeAt(i))) {
+        let k = i + 1;
+        while (k < n && isIdentPart(line.charCodeAt(k))) k++;
+        if (/^(true|false|null|yes|no|on|off|~)$/i.test(line.slice(i, k))) {
+          toks.push({ start: i, end: k, cls: 'const' });
+        }
+        i = k;
+        continue;
+      }
+      i++;
     }
     return toks;
   }
@@ -523,7 +964,8 @@
   /* ── language configs ──────────────────────────────────────────────────── */
 
   const cLike = makeGeneric({
-    line: ['//'], block: ['/*', '*/'], quotes: ['"', "'"], ops: '+-*/%=<>!&|^~?:',
+    line: ['//'], block: ['/*', '*/'], quotes: ['"', "'"], template: true,
+    ops: '+-*/%=<>!&|^~?:',
     kw: K_JS, types: T_JS, builtins: C_JS, consts: set('true false null undefined NaN Infinity'),
     upperTypes: true
   });
@@ -532,9 +974,11 @@
 
   generic.js = cLike;
   generic.ts = cLike;
+  generic.jsx = makeJSX(cLike);
+  generic.tsx = makeJSX(cLike);
 
   generic.json = makeGeneric({
-    quotes: ['"'], consts: set('true false null'), ops: '{}[]:,'
+    quotes: ['"'], consts: set('true false null'), ops: '{}[]:,', jsonKeys: true
   });
 
   generic.python = makeGeneric({
@@ -561,14 +1005,14 @@
 
   generic.c = makeGeneric({
     line: ['//'], block: ['/*', '*/'], quotes: ['"', "'"], ops: '+-*/%=<>!&|^~?:',
-    kw: K_C, types: T_C, consts: set('true false NULL nullptr'), upperTypes: true
+    kw: K_C, types: T_C, consts: set('true false NULL nullptr'), upperTypes: true, preproc: true
   });
 
   generic.cpp = generic.c;
 
   generic.csharp = makeGeneric({
     line: ['//'], block: ['/*', '*/'], quotes: ['"', "'"], ops: '+-*/%=<>!&|^~?:',
-    kw: K_CS, types: T_JAVA, consts: set('true false null'), upperTypes: true
+    kw: K_CS, types: T_JAVA, consts: set('true false null'), upperTypes: true, preproc: true
   });
 
   generic.kotlin = makeGeneric({
@@ -619,19 +1063,15 @@
   generic.markdown = scanMarkdown;
   generic.yaml = scanYAML;
 
-  generic.toml = makeGeneric({
-    line: ['#'], quotes: ['"', "'"], ops: '=[]{}.,',
-    kw: set('true false'), consts: set('true false')
-  });
-
-  generic.ini = generic.toml;
-  generic.conf = generic.toml;
-  generic.docker = makeGeneric({ line: ['#'], quotes: ['"', "'"], ops: '$', kw: K_SH });
+  generic.toml = scanTOML;
+  generic.ini = scanTOML;
+  generic.conf = scanTOML;
+  generic.docker = scanDockerfile;
   generic.make = makeGeneric({ line: ['#'], quotes: ['"', "'"], ops: '$', kw: K_SH });
 
   const EXT = {
-    js: 'js', mjs: 'js', cjs: 'js', jsx: 'js',
-    ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts',
+    js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx',
+    ts: 'ts', tsx: 'tsx', mts: 'ts', cts: 'ts',
     json: 'json', jsonc: 'json', json5: 'json',
     py: 'python', pyi: 'python', pyw: 'python',
     go: 'go',

@@ -56,6 +56,8 @@
         return { line: [], block: ['/*', '*/'], quotes: ['"', "'"], template: false, triple: false };
       case 'html': case 'xml': case 'svg': case 'vue': case 'svelte':
         return MARKUP;
+      case 'jsx': case 'tsx':
+        return C_LIKE;
       case 'markdown': case 'text': case 'diff':
         return { line: [], block: null, quotes: [], template: false, triple: false };
       default:
@@ -377,16 +379,9 @@
     for (let i = 0; i < A.length; i++) if (A[i].state !== 'match') changed++;
     for (let i = 0; i < B.length; i++) if (B[i].state !== 'match') changed++;
 
-    const oldCounts = new Uint32Array(oldLines.length);
-    for (let i = 0; i < A.length; i++) oldCounts[A[i].line]++;
-    const newCounts = new Uint32Array(newLines.length);
-    for (let i = 0; i < B.length; i++) newCounts[B[i].line]++;
-
     return {
       old: collect(A, oldLines.length),
       new: collect(B, newLines.length),
-      oldCounts: oldCounts,
-      newCounts: newCounts,
       changed: changed,
       formattingOnly: false,
       fallback: false
@@ -433,11 +428,11 @@
       } else if (l.t === '-') {
         const idx = oi++;
         l._sr = res.old[idx] || null;
-        l._sfmt = !l._sr && (res.oldCounts[idx] > 0 || res.formattingOnly);
+        l._sfmt = res.formattingOnly;
       } else {
         const idx = ni++;
         l._sr = res.new[idx] || null;
-        l._sfmt = !l._sr && (res.newCounts[idx] > 0 || res.formattingOnly);
+        l._sfmt = res.formattingOnly;
       }
     }
 

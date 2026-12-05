@@ -127,7 +127,12 @@
 
       for (let hi = 0; hi < file.hunks.length; hi++) {
         const hunk = file.hunks[hi];
-        blocks.push({ kind: 'hunk', file: file, hunk: hunk });
+        const hideFmt = state.diffMode === 'syntax' && state.hideFormatting;
+        const sx = hideFmt ? PD.structure.ensureHunk(hunk, file.lang) : null;
+        const hiddenFmt = !!(sx && sx.formattingOnly);
+
+        blocks.push({ kind: 'hunk', file: file, hunk: hunk, hiddenFmt: hiddenFmt });
+        if (hiddenFmt) continue;
 
         const rows = pairRows(hunk);
 
@@ -145,6 +150,7 @@
           }
         }
       }
+      blocks.push({ kind: 'xbar', file: file });
       file.lastBlock = blocks.length - 1;
     }
 
@@ -179,6 +185,8 @@
         return HUNK_H;
       case 'binary':
         return BIN_H;
+      case 'xbar':
+        return 0;
       case 'line': {
         if (!state.wrap || !state.codeChars) return LINE_H;
         return wrappedLines(block.line.s, state.codeChars) * LINE_H;
@@ -298,26 +306,38 @@
   }
 
   function renderHunk(state, block) {
-    const hunk = block.hunk;
-    const sx = state.diffMode === 'syntax'
+    const hunk = block.hunk;    const sx = state.diffMode === 'syntax'
       ? PD.structure.ensureHunk(hunk, block.file.lang)
       : null;
 
     const section = hunk.section
       ? '<span class="hunk-section">' + esc(hunk.section) + '</span>'
       : '';
+    const hidden = !!block.hiddenFmt;
     const chip = sx && sx.formattingOnly
-      ? '<span class="hunk-chip" title="Same tokens — only whitespace or line breaks changed">formatting only</span>'
+      ? '<button type="button" class="hunk-chip" title="' +
+          (hidden
+            ? 'Click to show all formatting-only hunks'
+            : 'Click to hide all formatting-only hunks') +
+          '">' + (hidden ? 'formatting only — hidden' : 'formatting only') + '</button>'
       : '';
 
-    return '<div class="b-hunk" data-i="' + block.i + '">' +
+    return '<div class="b-hunk' + (hidden ? ' fmt-hidden' : '') + '" data-i="' + block.i + '"' +
+      ' data-file="' + block.file.id + '">' +
       '<span class="hunk-range">' + esc(hunk.header) + '</span>' + section + chip +
+    '</div>';
+  }
+
+  function renderXbar(block) {
+    const path = esc(block.file.path).replace(/"/g, '&quot;');
+    return '<div class="file-xbar" data-file="' + block.file.id + '" data-path="' + path + '" hidden>' +
+      '<div class="file-xthumb"></div>' +
     '</div>';
   }
 
   function renderBinary(block) {
     const file = block.file;
-    return '<div class="b-binary" data-i="' + block.i + '">' +
+    return '<div class="b-binary" data-i="' + block.i + '" data-file="' + file.id + '">' +
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.8h5.2L13 5.6v8.6H4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M9 2v4h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>' +
       '<span>Binary file — contents not shown.</span>' +
       '<code>' + esc(file.path) + '</code>' +
@@ -359,7 +379,8 @@
     const hits = hitsFor(state, block, 'l');
     const code = PD.highlight.paint(line.s, file.lang, withIntraline(ranges, hits));
 
-    return '<div class="b-line ' + cls + (fmt ? ' fmt' : '') + '" data-i="' + block.i + '">' +
+    return '<div class="b-line ' + cls + (fmt ? ' fmt' : '') + '" data-i="' + block.i + '"' +
+      ' data-file="' + file.id + '">' +
       '<span class="ln old">' + (line.o || '') + '</span>' +
       '<span class="ln new">' + (line.n || '') + '</span>' +
       '<span class="sg">' + SIGNS[line.t] + '</span>' +
@@ -410,7 +431,8 @@
     if (!structural && l && r && l.t === '-' && r.t === '+') ensurePair(l, r);
 
     const same = l && r && l === r;
-    return '<div class="b-pair' + (same ? ' ctx' : '') + '" data-i="' + block.i + '">' +
+    return '<div class="b-pair' + (same ? ' ctx' : '') + '" data-i="' + block.i + '"' +
+      ' data-file="' + file.id + '">' +
       half(file, l, 'l', state, block, structural) +
       half(file, r, 'r', state, block, structural) +
     '</div>';
@@ -421,6 +443,7 @@
       case 'file': return renderFile(block);
       case 'hunk': return renderHunk(state, block);
       case 'binary': return renderBinary(block);
+      case 'xbar': return renderXbar(block);
       case 'line': return renderLine(state, block);
       case 'pair': return renderPair(state, block);
       default: return '';

@@ -30,12 +30,17 @@ The syntax engine is a lexical/delimiter-tree approximation, not a full AST pars
 - **Syntax colouring** for ~40 languages with a tiny, dependency-free tokenizer.
 - **Real line numbers** from both sides of the diff.
 - **Virtual scrolling**: a 36,000-line diff opens in about 60 ms and only ~50 rows ever exist in the DOM.
-- **Search** inside the diff (`/` or `⌘F`), with match counts and jumps.
-- **Collapsible files**, a filterable file list, and keyboard navigation.
+- **Search** inside the diff (`/` or `⌘F`), with match counts, case matching and jumps.
+- **Collapsible folder tree** with aggregated line counts, keyboard navigation, expand/collapse all, and a filter that jumps on `Enter`.
+- **Change navigation**: move between hunks with `j` / `k` or the toolbar arrows.
+- **Collapsible file sections** with expand/collapse-all buttons (`Shift+E` / `Shift+C`); collapsing one file keeps the scroll position.
+- **Per-file horizontal scrolling** in unified mode: each file keeps its own horizontal offset and shows its own scrollbar beneath its content (or use trackpad/wheel over the file), so one long line never widens the whole diff.
+- **Hide formatting-only hunks** in Syntax mode (`h`), so reflow noise doesn't take up space.
 - **Share links** that carry the diff in the URL fragment (gzipped), never to a server.
 - **Drag, drop, paste, open file** — and ANSI-coloured terminal output is cleaned up automatically.
 - Handles added/deleted/renamed/copied/binary files, mode-only changes, CRLF, quoted paths, `\ No newline`, and git-show preambles.
 - Light and dark themes, remembered locally.
+- **Installable and offline**: a manifest + service worker cache the app shell after the first visit.
 
 Nothing is uploaded. The diff never leaves the tab.
 
@@ -55,6 +60,8 @@ Any static host works. `CNAME` is included for GitHub Pages on `pasteadiff.com`.
 ```
 index.html              app shell, landing page, dialogs
 styles.css              design tokens, layout, diff rows, light/dark themes
+manifest.webmanifest    PWA manifest
+sw.js                   service worker (offline app shell)
 js/parse.js             single-pass git / unified diff parser
 js/highlight.js         line-oriented syntax tokenizer (no dependencies)
 js/worddiff.js          LCS word diff for paired lines
@@ -67,7 +74,11 @@ tools/parse-test.mjs    parser + word-diff tests (Node)
 tools/highlight-test.mjs  syntax highlighting + fixture tests
 tools/structural-test.mjs  structural diff + sample integration tests
 tools/fixtures/         drop-in diffs for manual highlighting checks
-.github/workflows/      CI (tests on every push and pull request)
+tools/browser/          Playwright smoke tests
+tools/serve.mjs         zero-dependency static server for the browser tests
+package.json            test-only dev dependencies (Playwright)
+playwright.config.mjs   browser test configuration
+.github/workflows/      CI (unit + browser tests on every push and pull request)
 LICENSE                 MIT
 ```
 
@@ -86,14 +97,15 @@ LICENSE                 MIT
 ## Tests
 
 ```sh
-node tools/parse-test.mjs
-node tools/highlight-test.mjs
-node tools/structural-test.mjs
+npm test                # parser, highlighting and structural suites
+npm ci                  # once, installs the test-only Playwright dependency
+npx playwright install chromium
+npm run test:browser    # loads the app, exercises the tree/search/navigation/PWA
 ```
 
-They cover git headers, new/deleted/renamed/binary files, quoted paths, plain
-unified diffs, CRLF, `\ No newline`, zero-count hunks, ANSI codes, the
-word-diff heuristics, language detection, token classes and escaping for the
+The Node suites cover git headers, new/deleted/renamed/binary files, quoted
+paths, plain unified diffs, CRLF, `\ No newline`, zero-count hunks, ANSI codes,
+the word-diff heuristics, language detection, token classes and escaping for the
 supported languages, the fixture diffs, reformat-only hunks, wrappers, renames,
 strings/comments, oversized hunks, and the bundled sample.
 

@@ -88,6 +88,24 @@ function check(name, cond, extra) {
   check('wrapper: few changed tokens', r.changed > 0 && r.changed <= 6, r.changed);
 }
 
+/* 2b. insertion inside a line must not tint the base line as formatting */
+{
+  const hunk = {
+    lines: [
+      { t: '-', s: 'const MAX_RETRIES = 3;' },
+      { t: '-', s: 'const cache = new Map();' },
+      { t: '+', s: 'const MAX_RETRIES = 5;' },
+      { t: '+', s: 'const cache = new Map<string, User>();' }
+    ]
+  };
+  S.ensureHunk(hunk, 'ts');
+  check('insertion: hunk is not formatting-only', hunk._sx.formattingOnly === false);
+  check('insertion: changed lines use add/del colours',
+    hunk.lines[0]._sfmt === false && hunk.lines[2]._sfmt === false);
+  check('insertion: base line is not tinted as formatting', hunk.lines[1]._sfmt === false);
+  check('insertion: new side is highlighted', !!hunk.lines[3]._sr);
+}
+
 /* 3. rename */
 {
   const r = S.diffLines(['const contentWidth = 1;'], ['const totalWidth = 1;'], 'js');

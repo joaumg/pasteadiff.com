@@ -1,0 +1,49 @@
+diff --git a/src/01-short.ts b/src/01-short.ts
+index 067ccc3..173ced5 100644
+--- a/src/01-short.ts
++++ b/src/01-short.ts
+@@ -1,3 +1,3 @@
+-export const first = 'one';
++export const first = 'one updated';
+ export const second = 'two';
+ export const third = 'three';
+diff --git a/src/02-wide-a.ts b/src/02-wide-a.ts
+index fc8eeba..2c45220 100644
+--- a/src/02-wide-a.ts
++++ b/src/02-wide-a.ts
+@@ -1,2 +1,2 @@
+-export const endpoint = 'https://example.com/a';
++export const endpoint = 'https://example.com/a/v1/users?include=profile,preferences,notifications,history,settings,security&page=1&per_page=100';
+ export const retries = 3;
+diff --git a/src/03-short.ts b/src/03-short.ts
+index 66c919e..6886813 100644
+--- a/src/03-short.ts
++++ b/src/03-short.ts
+@@ -1,2 +1,2 @@
+-export const alpha = true;
++export const alpha = false;
+ export const beta = false;
+diff --git a/src/04-wide-b.ts b/src/04-wide-b.ts
+index 6021332..a004476 100644
+--- a/src/04-wide-b.ts
++++ b/src/04-wide-b.ts
+@@ -1,2 +1,2 @@
+-export const query = 'https://example.com/b';
++export const query = 'https://example.com/b/v2/search?q=typescript+diff+viewer&filters=language%3Atypescript%2Crepo%3Ajoaumg%2Fpasteadiff.com&sort=updated&order=desc&page=2&per_page=50';
+ export const timeout = 5000;
+diff --git a/src/05-short.ts b/src/05-short.ts
+index 813c167..1abb102 100644
+--- a/src/05-short.ts
++++ b/src/05-short.ts
+@@ -1,2 +1,2 @@
+-export const red = '#ff0000';
++export const red = '#ff0001';
+ export const green = '#00ff00';
+diff --git a/src/06-wide-c.ts b/src/06-wide-c.ts
+index bd48a19..974d060 100644
+--- a/src/06-wide-c.ts
++++ b/src/06-wide-c.ts
+@@ -1,2 +1,2 @@
+-export const path = 'https://example.com/c';
++export const path = 'https://example.com/c/v3/accounts/1234567890/projects/abcdefghijklmnop/settings?tab=integrations&section=webhooks';
+ export const cache = 'local';

@@ -46,8 +46,8 @@ function checkTokens(label, line, lang, expected) {
 {
   const cases = [
     ['src/app.ts', 'ts'],
-    ['ui/Button.tsx', 'ts'],
-    ['src/app.jsx', 'js'],
+    ['ui/Button.tsx', 'tsx'],
+    ['src/app.jsx', 'jsx'],
     ['api/service.py', 'python'],
     ['cmd/main.go', 'go'],
     ['core/lib.rs', 'rust'],
@@ -113,18 +113,48 @@ checkTokens('css', 'body { color: #fff; }', 'css', [
 checkTokens('html', '<div class="card">hi</div>', 'html', [
   ['tag', '<div'], ['attr', 'class'], ['str', '"card"'], ['tag', '</div']
 ]);
-checkTokens('yaml', 'debug: false # off', 'yaml', [['key', 'debug'], ['const', 'false # off']]);
+checkTokens('yaml', 'debug: false # off', 'yaml', [
+  ['key', 'debug'], ['const', 'false'], ['com', '# off']
+]);
+check('yaml: inline comment is not part of the value',
+  !tokens('debug: false # off', 'yaml').some((t) => t.cls === 'const' && 'debug: false # off'.slice(t.start, t.end) === 'false # off'));
 checkTokens('markdown heading', '# Title', 'markdown', [['kw', '#'], ['head', ' Title']]);
 checkTokens('markdown inline', 'Use `code` and [link](https://x)', 'markdown', [
   ['code', '`code`'], ['link', '[link]']
 ]);
 checkTokens('json', '{"key": "value", "n": 1}', 'json', [
-  ['str', '"key"'], ['str', '"value"'], ['num', '1']
+  ['key', '"key"'], ['key', '"n"'], ['str', '"value"'], ['num', '1']
 ]);
 checkTokens('c', 'int main(void) {', 'c', [
   ['type', 'int'], ['fn', 'main'], ['type', 'void']
 ]);
-checkTokens('toml', 'flag = true', 'toml', [['kw', 'true']]);
+checkTokens('c preprocessor', '#include <stdio.h>', 'c', [
+  ['kw', '#include'], ['str', '<stdio.h>']
+]);
+checkTokens('c define', '#define MAX_ITEMS 32', 'c', [
+  ['kw', '#define'], ['num', '32']
+]);
+checkTokens('dockerfile instruction', 'FROM node:22-alpine AS build', 'docker', [
+  ['kw', 'FROM'], ['kw', 'AS'], ['num', '22-alpine']
+]);
+checkTokens('dockerfile flags', 'RUN npm ci --omit=dev', 'docker', [
+  ['kw', 'RUN'], ['attr', '--omit']
+]);
+checkTokens('dockerfile comment', '# build stage', 'docker', [['com', '# build stage']]);
+checkTokens('toml table', '[tool.poetry]', 'toml', [['head', '[tool.poetry]']]);
+checkTokens('toml key', 'name = "demo"', 'toml', [['key', 'name'], ['str', '"demo"']]);
+checkTokens('toml value', 'line-length = 100 # width', 'toml', [
+  ['key', 'line-length'], ['num', '100'], ['com', '# width']
+]);
+checkTokens('tsx elements', 'const el = <div className="x">hi</div>;', 'tsx', [
+  ['kw', 'const'], ['tag', '<div'], ['attr', 'className'], ['str', '"x"'], ['tag', '</div']
+]);
+checkTokens('tsx multiline attributes', '      disabled={busy}', 'tsx', [
+  ['attr', 'disabled'], ['op', '=']
+]);
+checkTokens('template literal', 'const t = `btn-${tone}`;', 'ts', [
+  ['kw', 'const'], ['str', '`btn-${tone}`']
+]);
 
 /* ── 3. painting, escaping and overlays ───────────────────────────────── */
 {
@@ -156,7 +186,7 @@ checkTokens('toml', 'flag = true', 'toml', [['kw', 'true']]);
     'coloring-mixed.diff': 11,
     'coloring-gaps.diff': 5,
     'structural-syntax.diff': 7,
-    'all.diff': 23
+    'all.diff': 32
   };
 
   const parsed = {};
@@ -186,7 +216,7 @@ checkTokens('toml', 'flag = true', 'toml', [['kw', 'true']]);
     const expected = {
       'Dockerfile': 'docker',
       'native/hello.c': 'c',
-      'ui/Button.tsx': 'ts',
+      'ui/Button.tsx': 'tsx',
       'package.json': 'json',
       'pyproject.toml': 'toml'
     };

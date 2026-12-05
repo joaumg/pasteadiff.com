@@ -48,6 +48,7 @@
     const content = opts.content;
     const spacer = opts.spacer;
     const renderItem = opts.render;
+    const onRender = typeof opts.onRender === 'function' ? opts.onRender : null;
     const estimate = opts.estimate;
     const overscan = opts.overscan == null ? 5 : opts.overscan;
     const bottomPad = opts.bottomPad == null ? 12 : opts.bottomPad;
@@ -108,6 +109,7 @@
       content.innerHTML = html;
 
       measure(s, top);
+      if (onRender) onRender();
     }
 
     function measure(from, oldTop) {

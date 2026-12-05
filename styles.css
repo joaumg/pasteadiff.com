@@ -566,6 +566,22 @@ kbd {
   padding: 14px 14px 9px;
   flex: 0 0 auto;
 }
+.sb-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sb-mini {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--text-4);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sb-mini:hover { background: var(--bg-3); color: var(--text-2); }
+.sb-mini svg { width: 13px; height: 13px; }
 .sb-title {
   font-size: 10.5px;
   font-weight: 650;
@@ -767,6 +783,31 @@ kbd {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .crumb:hover { background: var(--bg-3); color: var(--text); }
+.change-nav {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.btn-xs {
+  height: 24px;
+  padding: 0 8px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease),
+              border-color var(--dur) var(--ease);
+}
+.btn-xs:hover:not(:disabled) { background: var(--bg-3); color: var(--text-2); border-color: var(--line-2); }
+.btn-xs:disabled { opacity: 0.4; cursor: default; }
+.btn-xs[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
 .cr-stat {
   width: 7px;
   height: 7px;
@@ -837,6 +878,14 @@ kbd {
 .mini:hover { background: var(--bg-4); color: var(--text); }
 .mini:disabled { opacity: 0.35; cursor: default; background: none; }
 .mini svg { width: 13px; height: 13px; }
+.find-case {
+  width: 24px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.find-case[aria-pressed="true"] { color: var(--accent); background: var(--bg-4); }
 
 /* ── Diff viewport ─────────────────────────────────────────────────────── */
 
@@ -844,7 +893,8 @@ kbd {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--bg);
   scrollbar-width: thin;
@@ -860,6 +910,25 @@ kbd {
 }
 .scroller::-webkit-scrollbar-thumb:hover { background: var(--line-3); }
 .scroller::-webkit-scrollbar-corner { background: transparent; }
+
+.file-xbar {
+  position: relative;
+  height: 10px;
+  margin: 0 16px 0 12px;
+  cursor: pointer;
+}
+.file-xbar[hidden] { display: none; }
+.file-xthumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: 4px;
+  min-width: 16px;
+  border-radius: 2px;
+  background: var(--scroll);
+  will-change: transform;
+}
+.file-xbar:hover .file-xthumb { background: var(--line-3); }
 
 .spacer { width: 1px; pointer-events: none; }
 
@@ -1022,7 +1091,10 @@ kbd {
   letter-spacing: 0.01em;
   white-space: nowrap;
   background: color-mix(in srgb, var(--fmt-line) 8%, transparent);
+  cursor: pointer;
 }
+.hunk-chip:hover { background: color-mix(in srgb, var(--fmt-line) 16%, transparent); }
+.b-hunk.fmt-hidden { opacity: 0.72; }
 
 /* in split view there is one gutter per pane, not two */
 html[data-mode="split"] .b-hunk,
@@ -1036,6 +1108,7 @@ html[data-mode="split"] .b-binary {
   display: flex;
   align-items: stretch;
   width: 100%;
+  overflow: hidden;
   background: var(--bg);
 }
 
@@ -1069,13 +1142,21 @@ html[data-mode="split"] .b-binary {
 }
 
 .b-line .cd {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
+  width: var(--cw, auto);
   min-width: 0;
   padding: 0 24px 0 6px;
   white-space: pre;
   line-height: var(--lh-code);
+  transform: translateX(var(--fx, 0px));
 }
-[data-wrap="1"] .b-line .cd { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-wrap="1"] .b-line .cd {
+  flex: 1 1 auto;
+  width: auto;
+  transform: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 [data-wrap="1"] .b-line .cd:empty::after { content: " "; }
 
 .b-line.add { background: var(--add-bg); }
@@ -1442,15 +1523,21 @@ mark.hit.cur { background: var(--hit-cur); box-shadow: 0 0 0 1px var(--hit-cur);
   .actions .iconbtn#btn-sidebar { display: inline-flex; }
 }
 
+@media (max-width: 1000px) {
+  .subbar { height: auto; min-height: 44px; flex-wrap: wrap; padding: 7px 8px; gap: 6px; }
+}
+
 @media (max-width: 760px) {
   .appbar { height: 50px; padding: 0 10px; gap: 8px; }
   .brand-name { font-size: 14.5px; }
   .headstats { display: none; }
-  .subbar { height: auto; min-height: 44px; flex-wrap: wrap; padding: 7px 8px; gap: 6px; }
   .crumb { flex: 1 1 auto; }
+  .change-nav { order: 2; }
   .seg-diff { order: 3; }
-  .finder { flex: 1 1 140px; order: 4; width: auto; min-width: 0; }
-  #btn-help { order: 5; }
+  #btn-fmt { order: 4; }
+  #btn-all-files { order: 5; }
+  .finder { flex: 1 1 140px; order: 6; width: auto; min-width: 0; }
+  #btn-help { order: 7; }
   .finder input { width: 100%; }
   .statusbar { font-size: 10px; padding: 0 10px; }
   .statusbar .sb-private { display: none; }

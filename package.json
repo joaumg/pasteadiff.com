@@ -1,0 +1,15 @@
+{
+  "name": "pasteadiff",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A fast, private, client-side git diff viewer.",
+  "scripts": {
+    "test": "node tools/parse-test.mjs && node tools/highlight-test.mjs && node tools/structural-test.mjs",
+    "test:browser": "playwright test",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

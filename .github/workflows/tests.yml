@@ -31,3 +31,12 @@ jobs:
 
       - name: Structural diff
         run: node tools/structural-test.mjs
+
+      - name: Install browser test dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser smoke tests
+        run: npx playwright test
