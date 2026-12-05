@@ -1,0 +1,120 @@
+diff --git a/Dockerfile b/Dockerfile
+index 68061b8..380e3a9 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,11 +1,12 @@
+-FROM node:20-alpine AS build
++FROM node:22-alpine AS build
+ WORKDIR /app
+ COPY package*.json ./
+-RUN npm ci
++RUN npm ci --omit=dev
+ COPY . .
+-RUN npm run build
++RUN npm run build -- --minify
+ 
+-FROM nginx:1.27-alpine
++FROM nginx:1.29-alpine
++ENV NGINX_PORT=8080
+ COPY --from=build /app/dist /usr/share/nginx/html
+-EXPOSE 80
++EXPOSE 8080
+ CMD ["nginx", "-g", "daemon off;"]
+diff --git a/native/hello.c b/native/hello.c
+index 257626f..abafca3 100644
+--- a/native/hello.c
++++ b/native/hello.c
+@@ -1,11 +1,14 @@
+ #include <stdio.h>
+-#define MAX_ITEMS 10
++#include <stdlib.h>
++#define MAX_ITEMS 32
++#define SQUARE(x) ((x) * (x))
+ 
+ int main(void) {
+-    int items[MAX_ITEMS];
++    int *items = calloc(MAX_ITEMS, sizeof(int));
+     for (int i = 0; i < MAX_ITEMS; i++) {
+-        items[i] = i * 2;
++        items[i] = SQUARE(i);
+     }
+     printf("last = %d\n", items[MAX_ITEMS - 1]);
++    free(items);
+     return 0;
+ }
+diff --git a/package.json b/package.json
+index 1bffd87..3043fbf 100644
+--- a/package.json
++++ b/package.json
+@@ -1,12 +1,18 @@
+ {
+   "name": "demo",
+-  "version": "1.0.0",
++  "version": "1.1.0",
+   "private": true,
++  "type": "module",
+   "scripts": {
+     "build": "vite build",
+-    "test": "vitest run"
++    "test": "vitest run --coverage",
++    "lint": "eslint src"
+   },
+   "dependencies": {
+-    "react": "^18.2.0"
++    "react": "^19.0.0",
++    "react-dom": "^19.0.0"
++  },
++  "devDependencies": {
++    "vite": "^6.0.0"
+   }
+ }
+diff --git a/pyproject.toml b/pyproject.toml
+index 4b02fbe..890aef3 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,8 +1,12 @@
+ [tool.poetry]
+ name = "demo"
+-version = "0.1.0"
+-description = "A demo package"
++version = "0.2.0"
++description = "A demo package with syntax highlighting"
+ 
+ [tool.poetry.dependencies]
+-python = "^3.11"
+-requests = "^2.31"
++python = "^3.12"
++requests = "^2.32"
++httpx = "^0.27"
++
++[tool.ruff]
++line-length = 100
+diff --git a/ui/Button.tsx b/ui/Button.tsx
+index 568312c..9876b46 100644
+--- a/ui/Button.tsx
++++ b/ui/Button.tsx
+@@ -1,5 +1,21 @@
+-type Props = { label: string };
++import { useState } from 'react';
+ 
+-export function Button({ label }: Props) {
+-  return <button className="btn">{label}</button>;
++type Props = {
++  label: string;
++  tone?: 'primary' | 'danger';
++  onPress?: () => void;
++};
++
++export function Button({ label, tone = 'primary', onPress }: Props) {
++  const [busy, setBusy] = useState(false);
++
++  return (
++    <button
++      className={`btn btn-${tone}`}
++      disabled={busy}
++      onClick={() => { setBusy(true); onPress?.(); }}
++    >
++      {busy ? 'Working…' : label}
++    </button>
++  );
+ }

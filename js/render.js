@@ -297,13 +297,21 @@
     '</div>';
   }
 
-  function renderHunk(block) {
+  function renderHunk(state, block) {
     const hunk = block.hunk;
+    const sx = state.diffMode === 'syntax'
+      ? PD.structure.ensureHunk(hunk, block.file.lang)
+      : null;
+
     const section = hunk.section
       ? '<span class="hunk-section">' + esc(hunk.section) + '</span>'
       : '';
+    const chip = sx && sx.formattingOnly
+      ? '<span class="hunk-chip" title="Same tokens — only whitespace or line breaks changed">formatting only</span>'
+      : '';
+
     return '<div class="b-hunk" data-i="' + block.i + '">' +
-      '<span class="hunk-range">' + esc(hunk.header) + '</span>' + section +
+      '<span class="hunk-range">' + esc(hunk.header) + '</span>' + section + chip +
     '</div>';
   }
 
@@ -327,14 +335,31 @@
     const file = block.file;
     const cls = line.t === '+' ? 'add' : line.t === '-' ? 'del' : 'ctx';
 
-    if (line.t === '-' && line.pair) ensurePair(line, line.pair);
-    else if (line.t === '+' && line.pair) ensurePair(line.pair, line);
+    let ranges = null;
+    let fmt = false;
 
-    const ranges = (line.t === '+' || line.t === '-') ? rangesFor(line) : null;
+    if (state.diffMode === 'syntax') {
+      const sx = PD.structure.ensureHunk(block.hunk, file.lang);
+      if (sx && !sx.fallback) {
+        if (line.t !== ' ') {
+          ranges = line._sr || null;
+          fmt = !!line._sfmt;
+        }
+      } else {
+        if (line.t === '-' && line.pair) ensurePair(line, line.pair);
+        else if (line.t === '+' && line.pair) ensurePair(line.pair, line);
+        ranges = (line.t === '+' || line.t === '-') ? rangesFor(line) : null;
+      }
+    } else {
+      if (line.t === '-' && line.pair) ensurePair(line, line.pair);
+      else if (line.t === '+' && line.pair) ensurePair(line.pair, line);
+      ranges = (line.t === '+' || line.t === '-') ? rangesFor(line) : null;
+    }
+
     const hits = hitsFor(state, block, 'l');
     const code = PD.highlight.paint(line.s, file.lang, withIntraline(ranges, hits));
 
-    return '<div class="b-line ' + cls + '" data-i="' + block.i + '">' +
+    return '<div class="b-line ' + cls + (fmt ? ' fmt' : '') + '" data-i="' + block.i + '">' +
       '<span class="ln old">' + (line.o || '') + '</span>' +
       '<span class="ln new">' + (line.n || '') + '</span>' +
       '<span class="sg">' + SIGNS[line.t] + '</span>' +
@@ -342,7 +367,7 @@
     '</div>';
   }
 
-  function half(file, line, side, state, block) {
+  function half(file, line, side, state, block, sx) {
     if (!line) {
       return '<div class="half filler ' + (side === 'r' ? 'right' : '') + '">' +
         '<span class="ln"></span><span class="sg"></span><span class="cd"></span>' +
@@ -350,11 +375,22 @@
     }
 
     const cls = line.t === '+' ? 'add' : line.t === '-' ? 'del' : 'ctx';
-    const ranges = (line.t === '+' || line.t === '-') ? rangesFor(line) : null;
+    let ranges = null;
+    let fmt = false;
+
+    if (sx) {
+      if (line.t !== ' ') {
+        ranges = line._sr || null;
+        fmt = !!line._sfmt;
+      }
+    } else {
+      ranges = (line.t === '+' || line.t === '-') ? rangesFor(line) : null;
+    }
+
     const hits = hitsFor(state, block, side);
     const code = PD.highlight.paint(line.s, file.lang, withIntraline(ranges, hits));
 
-    return '<div class="half ' + cls + (side === 'r' ? ' right' : '') + '">' +
+    return '<div class="half ' + cls + (side === 'r' ? ' right' : '') + (fmt ? ' fmt' : '') + '">' +
       '<span class="ln">' + ((side === 'r' ? line.n : line.o) || '') + '</span>' +
       '<span class="sg">' + SIGNS[line.t] + '</span>' +
       '<span class="cd">' + code + noEol(line) + '</span>' +
@@ -366,19 +402,24 @@
     const l = block.left;
     const r = block.right;
 
-    if (l && r && l.t === '-' && r.t === '+') ensurePair(l, r);
+    const sx = state.diffMode === 'syntax'
+      ? PD.structure.ensureHunk(block.hunk, file.lang)
+      : null;
+    const structural = sx && !sx.fallback ? sx : null;
+
+    if (!structural && l && r && l.t === '-' && r.t === '+') ensurePair(l, r);
 
     const same = l && r && l === r;
     return '<div class="b-pair' + (same ? ' ctx' : '') + '" data-i="' + block.i + '">' +
-      half(file, l, 'l', state, block) +
-      half(file, r, 'r', state, block) +
+      half(file, l, 'l', state, block, structural) +
+      half(file, r, 'r', state, block, structural) +
     '</div>';
   }
 
   function render(state, block) {
     switch (block.kind) {
       case 'file': return renderFile(block);
-      case 'hunk': return renderHunk(block);
+      case 'hunk': return renderHunk(state, block);
       case 'binary': return renderBinary(block);
       case 'line': return renderLine(state, block);
       case 'pair': return renderPair(state, block);

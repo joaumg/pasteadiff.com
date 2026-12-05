@@ -100,6 +100,7 @@
         <ul class="features">
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Split &amp; unified</li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Word-level highlights</li>
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Syntax-aware diff</li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Syntax coloring</li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.2 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Zero dependencies</li>
         </ul>
@@ -132,6 +133,10 @@
             <span class="cr-path" id="crumb-path">—</span>
           </button>
           <div class="grow"></div>
+          <div class="seg seg-diff" id="diffseg" role="group" aria-label="Diff engine">
+            <button type="button" data-diff="text" title="Line + word diff">Text</button>
+            <button type="button" data-diff="syntax" title="Syntax-aware diff — ignores formatting and highlights structural changes">Syntax</button>
+          </div>
           <div class="finder" id="finder">
             <svg class="finder-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
             <input id="search" type="search" placeholder="Find in diff" autocomplete="off" spellcheck="false" aria-label="Find in diff">
@@ -199,12 +204,13 @@
     <div><span>Next / previous file</span><span><kbd>]</kbd> <kbd>[</kbd></span></div>
     <div><span>Split view</span><span><kbd>s</kbd></span></div>
     <div><span>Unified view</span><span><kbd>u</kbd></span></div>
+    <div><span>Text / syntax diff</span><span><kbd>d</kbd></span></div>
     <div><span>Wrap long lines</span><span><kbd>w</kbd></span></div>
     <div><span>Toggle theme</span><span><kbd>t</kbd></span></div>
     <div><span>This dialog</span><span><kbd>?</kbd></span></div>
     <div><span>Dismiss</span><span><kbd>Esc</kbd></span></div>
   </div>
-  <p class="help-foot">Your diff never leaves this tab. Everything is parsed and rendered locally.</p>
+  <p class="help-foot">Syntax mode tokenises each hunk and ignores whitespace, so pure reformatting is marked “formatting only”. Your diff never leaves this tab.</p>
 </dialog>
 
 <noscript>
@@ -215,6 +221,7 @@
 <script src="js/worddiff.js" defer></script>
 <script src="js/parse.js" defer></script>
 <script src="js/virtual.js" defer></script>
+<script src="js/structure.js" defer></script>
 <script src="js/render.js" defer></script>
 <script src="js/sample.js" defer></script>
 <script src="js/app.js" defer></script>

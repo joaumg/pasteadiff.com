@@ -1,0 +1,245 @@
+diff --git a/api/service.py b/api/service.py
+index f1a62d2..3546acd 100644
+--- a/api/service.py
++++ b/api/service.py
+@@ -3,13 +3,14 @@ from typing import Optional
+ 
+ 
+ class UserService:
+-    """Load users from the remote API."""
++    """Load users from the remote API, with a short timeout."""
+ 
+-    def __init__(self, base_url: str) -> None:
++    def __init__(self, base_url: str, timeout: int = 5) -> None:
+         self.base_url = base_url.rstrip("/")
++        self.timeout = timeout
+ 
+     async def get(self, user_id: str) -> Optional[dict]:
+         if not user_id:
+-            return None
+-        payload = await self._request(f"/users/{user_id}")
+-        return payload
++            raise ValueError("user_id is required")
++        payload = await self._request(f"/users/{user_id}", timeout=self.timeout)
++        return payload.get("user")
+diff --git a/app/models/user.rb b/app/models/user.rb
+index 6ff047e..6c12d98 100644
+--- a/app/models/user.rb
++++ b/app/models/user.rb
+@@ -1,14 +1,15 @@
+ require "json"
+ 
+ class User
+-  attr_reader :id, :name
++  attr_reader :id, :name, :email
+ 
+-  def initialize(id, name)
++  def initialize(id, name, email = nil)
+     @id = id
+     @name = name
++    @email = email
+   end
+ 
+   def to_json(*args)
+-    { id: @id, name: @name }.to_json(*args)
++    { id: @id, name: @name, email: @email }.to_json(*args)
+   end
+ end
+diff --git a/cmd/main.go b/cmd/main.go
+index a6e6627..f6c3b83 100644
+--- a/cmd/main.go
++++ b/cmd/main.go
+@@ -1,13 +1,19 @@
+ package main
+ 
+-import "fmt"
++import (
++	"fmt"
++	"os"
++)
+ 
+ type Config struct {
+-	Host string
+-	Port int
++	Host    string
++	Port    int
++	Verbose bool
+ }
+ 
+ func main() {
+-	cfg := Config{Host: "localhost", Port: 8080}
+-	fmt.Printf("listening on %s:%d\n", cfg.Host, cfg.Port)
++	cfg := Config{Host: os.Getenv("HOST"), Port: 9090, Verbose: true}
++	if cfg.Verbose {
++		fmt.Printf("listening on %s:%d\n", cfg.Host, cfg.Port)
++	}
+ }
+diff --git a/config/app.yaml b/config/app.yaml
+index 625570f..8ac1247 100644
+--- a/config/app.yaml
++++ b/config/app.yaml
+@@ -1,8 +1,11 @@
+ name: demo
+-version: 1.0.0
++version: 1.1.0
+ server:
+-  host: localhost
+-  port: 8080
++  host: 0.0.0.0
++  port: 9090
++  timeout: 30
+ features:
+   - search
+   - export
++  - analytics
++debug: false
+diff --git a/core/lib.rs b/core/lib.rs
+index 390c3a1..e2f2338 100644
+--- a/core/lib.rs
++++ b/core/lib.rs
+@@ -2,14 +2,15 @@
+ pub struct Session {
+     pub id: u64,
+     pub name: String,
++    pub active: bool,
+ }
+ 
+ impl Session {
+     pub fn new(id: u64, name: &str) -> Self {
+-        Self { id, name: name.to_owned() }
++        Self { id, name: name.to_owned(), active: true }
+     }
+ 
+     pub fn label(&self) -> String {
+-        format!("session-{}", self.id)
++        format!("{}::{}", self.name, self.id)
+     }
+ }
+diff --git a/db/queries.sql b/db/queries.sql
+index fe96783..72710fd 100644
+--- a/db/queries.sql
++++ b/db/queries.sql
+@@ -1,10 +1,11 @@
+ SELECT id, name, created_at
+ FROM users
+-WHERE active = 1
++WHERE active = 1 AND deleted_at IS NULL
+ ORDER BY created_at DESC
+-LIMIT 20;
++LIMIT 50;
+ 
+ -- Keep the most recent login for each user.
+-SELECT user_id, MAX(logged_in_at) AS last_login
++SELECT user_id, MAX(logged_in_at) AS last_login, COUNT(*) AS sessions
+ FROM logins
+-GROUP BY user_id;
++GROUP BY user_id
++HAVING COUNT(*) > 1;
+diff --git a/docs/notes.md b/docs/notes.md
+index 6d36a1b..7fe7584 100644
+--- a/docs/notes.md
++++ b/docs/notes.md
+@@ -1,7 +1,11 @@
+ # Release notes
+ 
++## 1.1.0
++- Folder tree in the sidebar
++- **Syntax** diff mode
++
+ ## 1.0.0
+ - Initial release
+ - Support for `diff` files
+ 
+-Read the [guide](https://example.com) for details.
++Read the [guide](https://example.com/docs) for details.
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+index e195195..6400134 100644
+--- a/scripts/deploy.sh
++++ b/scripts/deploy.sh
+@@ -1,13 +1,15 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ 
+-APP=web
+-TARGET=prod
++APP="web"
++TARGET="${1:-prod}"
+ 
+ build() {
+-  npm ci
+-  npm run build
++  npm ci --omit=dev
++  npm run build -- --mode="$TARGET"
+ }
+ 
+-echo "Deploying $APP to $TARGET"
+-build
++echo "Deploying ${APP} to ${TARGET}"
++if [ ! -d node_modules ]; then
++  build
++fi
+diff --git a/web/app.ts b/web/app.ts
+index 565a2a9..d154d6b 100644
+--- a/web/app.ts
++++ b/web/app.ts
+@@ -1,13 +1,14 @@
+ import { fetchUser } from './api';
+ 
+-const MAX_RETRIES = 3;
+-const cache = new Map();
++const MAX_RETRIES = 5;
++const cache = new Map<string, User>();
+ 
+-// Load a user and memoise the result.
++// Load a user and memoise the result for the session.
+ export async function loadUser(id: string): Promise<User> {
++  if (!id) throw new Error(`id required, got ${typeof id}`);
+   const cached = cache.get(id);
+   if (cached) return cached;
+-  const user = await fetchUser(id);
++  const user = await fetchUser(id, { retries: MAX_RETRIES });
+   cache.set(id, user);
+   return user;
+ }
+diff --git a/web/index.html b/web/index.html
+index e1b79cb..cf07cfd 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -1,9 +1,10 @@
+ <!doctype html>
+ <html lang="en">
+   <body>
+-    <main class="card">
+-      <h1>Hello</h1>
+-      <p>Welcome to the demo.</p>
++    <main class="card" data-theme="dark">
++      <h1>Hello, world</h1>
++      <p>Welcome to <strong>the demo</strong>.</p>
++      <button type="button" disabled>Continue</button>
+     </main>
+   </body>
+ </html>
+diff --git a/web/theme.css b/web/theme.css
+index 25f0a8d..7dcc04f 100644
+--- a/web/theme.css
++++ b/web/theme.css
+@@ -2,11 +2,17 @@
+   --bg: #0b0d10;
+   --text: #d7dce3;
+   --accent: #f0b429;
++  --border: #2a3340;
+ }
+ 
+ .card {
+   background: var(--bg);
+   color: var(--text);
+-  padding: 16px;
+-  border-radius: 8px;
++  padding: 20px 24px;
++  border: 1px solid var(--border);
++  border-radius: 12px;
++}
++
++.card:hover {
++  border-color: var(--accent);
+ }

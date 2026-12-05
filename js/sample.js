@@ -112,6 +112,45 @@ index 2f8c1a0..7d3b4e2 100644
      "preview": "vite preview",
      "test": "vitest run"
    },
+diff --git a/src/render/layout.ts b/src/render/layout.ts
+index 5b9e2c1..7a4d8f3 100644
+--- a/src/render/layout.ts
++++ b/src/render/layout.ts
+@@ -18,9 +18,14 @@ export function layout(nodes: Node[], width: number): Row[] {
+   const rows: Row[] = [];
+ 
+   for (const node of nodes) {
+-    rows.push(measure(node, width));
++    rows.push(
++      measure(node, width)
++    );
+   }
+ 
+-  const total = rows.reduce((sum, row) => sum + row.height, 0);
++  const total = rows.reduce(
++    (sum, row) => sum + row.height,
++    0
++  );
+   return rows;
+ }
+@@ -40,6 +45,6 @@ export function paint(row: Row): void {
+   const style = resolveStyle(row);
+ 
+-  drawText(row.text, row.x, row.y, style);
++  withOpacity(style.opacity, () => drawText(row.text, row.x, row.y, style));
+ 
+   markPainted(row);
+ }
+@@ -58,6 +63,6 @@ function measure(node: Node, width: number): Row {
+   const padding = node.padding ?? 0;
+-  const contentWidth = node.children.reduce((acc, child) => acc + child.width, 0);
+-  const height = node.height;
++  const totalWidth = node.children.reduce((acc, child) => acc + child.width, 0);
++  const height = node.height + (node.border ? 2 : 0);
+ 
+-  return { width: contentWidth + padding, height };
++  return { width: totalWidth + padding, height };
+ }
 diff --git a/scripts/release.sh b/scripts/release.sh
 old mode 100644
 new mode 100755

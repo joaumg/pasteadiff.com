@@ -26,6 +26,7 @@
     btnFiles: $('btn-files'),
     btnHelp: $('btn-help'),
     seg: document.querySelector('.seg'),
+    diffseg: $('diffseg'),
     sidebar: $('sidebar'),
     scrim: $('scrim'),
     filelist: $('filelist'),
@@ -60,6 +61,7 @@
     raw: '',
     mode: 'split',
     wrap: false,
+    diffMode: 'text',
     query: '',
     matches: [],
     matchIndex: -1,
@@ -71,6 +73,7 @@
     codeCharsHalf: 50,
     activeFile: -1,
     list: null,
+    collapsedFolders: Object.create(null),
     theme: 'dark'
   };
 
@@ -216,6 +219,7 @@
       state.matchIndex = -1;
       state.activeMatch = null;
       state.activeFile = -1;
+      state.collapsedFolders = Object.create(null);
 
       els.search.value = '';
       els.finder.classList.remove('has-query');
@@ -269,6 +273,7 @@
     state.matchIndex = -1;
     state.activeMatch = null;
     state.activeFile = -1;
+    state.collapsedFolders = Object.create(null);
 
     els.search.value = '';
     els.filefilter.value = '';
@@ -324,36 +329,136 @@
 
   /* ── sidebar ───────────────────────────────────────────────────────────── */
 
-  function buildSidebar() {
-    const frag = document.createDocumentFragment();
+  const FOLDER_ICON =
+    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M1.75 4.4A1.4 1.4 0 0 1 3.15 3h2.9L7.4 4.5h5.45a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.15a1.4 1.4 0 0 1-1.4-1.4Z" ' +
+        'fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>' +
+    '</svg>';
 
-    for (let i = 0; i < state.files.length; i++) {
-      const f = state.files[i];
+  const CHEVRON_ICON =
+    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+        'stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg>';
+
+  function byName(a, b) {
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  /* Build a directory tree from the changed files and total the line changes
+     of every descendant file into each folder. */
+  function buildTree(files) {
+    const root = { name: '', path: '', folders: new Map(), files: [], additions: 0, deletions: 0 };
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const parts = f.path.split('/');
+      parts.pop();
+
+      let node = root;
+      let path = '';
+      for (let j = 0; j < parts.length; j++) {
+        const name = parts[j];
+        path = path ? path + '/' + name : name;
+        let child = node.folders.get(name);
+        if (!child) {
+          child = { name: name, path: path, folders: new Map(), files: [], additions: 0, deletions: 0 };
+          node.folders.set(name, child);
+        }
+        node = child;
+      }
+      node.files.push(f);
+    }
+
+    aggregateTree(root);
+    return root;
+  }
+
+  function aggregateTree(node) {
+    for (let i = 0; i < node.files.length; i++) {
+      node.additions += node.files[i].additions;
+      node.deletions += node.files[i].deletions;
+    }
+    node.folders.forEach(function (child) {
+      aggregateTree(child);
+      node.additions += child.additions;
+      node.deletions += child.deletions;
+    });
+  }
+
+  function statHtml(additions, deletions) {
+    return (additions ? '<i class="a">+' + additions + '</i>' : '') +
+           (deletions ? '<i class="d">−' + deletions + '</i>' : '');
+  }
+
+  function renderTree(node, depth, frag) {
+    const folders = Array.from(node.folders.values()).sort(function (a, b) {
+      return byName(a.name, b.name);
+    });
+    const files = node.files.slice().sort(function (a, b) {
+      return byName(a.base, b.base);
+    });
+
+    for (let i = 0; i < folders.length; i++) {
+      const folder = folders[i];
+      const collapsed = !!state.collapsedFolders[folder.path];
+
+      const wrap = document.createElement('div');
+      wrap.className = 'folder' + (collapsed ? ' collapsed' : '');
+      wrap.dataset.path = folder.path;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'folderitem';
+      btn.dataset.folder = folder.path;
+      btn.style.setProperty('--depth', depth);
+      btn.title = folder.path;
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      btn.setAttribute('aria-label', folder.path + ' folder');
+      btn.innerHTML =
+        '<span class="fo-chev">' + CHEVRON_ICON + '</span>' +
+        '<span class="fo-ic">' + FOLDER_ICON + '</span>' +
+        '<span class="fo-name">' + esc(folder.name) + '</span>' +
+        '<span class="fi-stat">' + statHtml(folder.additions, folder.deletions) + '</span>';
+
+      const children = document.createElement('div');
+      children.className = 'folder-children';
+      renderTree(folder, depth + 1, children);
+
+      wrap.appendChild(btn);
+      wrap.appendChild(children);
+      frag.appendChild(wrap);
+    }
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
       const cls = PD.view.statusClass(f);
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'fileitem';
       item.dataset.file = String(f.id);
       item.dataset.path = f.path.toLowerCase();
+      item.style.setProperty('--depth', depth);
       item.title = f.path;
 
       const glyph = cls === 'add' ? '+' : cls === 'del' ? '−' : cls === 'ren' ? '→' : cls === 'bin' ? '∅' : '•';
-      const stat = f.binary
-        ? '<i class="n">bin</i>'
-        : (f.additions ? '<i class="a">+' + f.additions + '</i>' : '') +
-          (f.deletions ? '<i class="d">−' + f.deletions + '</i>' : '');
+      const stat = f.binary ? '<i class="n">bin</i>' : statHtml(f.additions, f.deletions);
 
       item.innerHTML =
         '<span class="fi-ic ' + cls + '">' + glyph + '</span>' +
         '<span class="fi-main">' +
           '<span class="fi-name">' + esc(f.base) + '</span>' +
-          '<span class="fi-dir">' + esc(f.dir) + '</span>' +
         '</span>' +
         '<span class="fi-stat">' + stat + '</span>';
 
       frag.appendChild(item);
     }
+  }
 
+  function buildSidebar() {
+    const frag = document.createDocumentFragment();
+    renderTree(buildTree(state.files), 0, frag);
+    els.filelist.classList.remove('filtering');
     els.filelist.textContent = '';
     els.filelist.appendChild(frag);
   }
@@ -362,12 +467,38 @@
     return PD.highlight.escapeHtml(s == null ? '' : String(s));
   }
 
+  function setFolderCollapsed(wrap, collapsed) {
+    wrap.classList.toggle('collapsed', collapsed);
+    state.collapsedFolders[wrap.dataset.path] = collapsed;
+    const btn = wrap.firstElementChild;
+    if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+
+  /* Make sure every ancestor folder of a file is open (e.g. when the active
+     file changes while scrolling). */
+  function revealFile(item) {
+    let node = item.parentElement;
+    while (node && node !== els.filelist) {
+      if (node.classList.contains('folder')) setFolderCollapsed(node, false);
+      node = node.parentElement;
+    }
+  }
+
   function filterFiles() {
     const q = els.filefilter.value.trim().toLowerCase();
-    const items = els.filelist.children;
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
+    els.filelist.classList.toggle('filtering', !!q);
+
+    const files = els.filelist.querySelectorAll('.fileitem');
+    for (let i = 0; i < files.length; i++) {
+      const it = files[i];
       it.classList.toggle('filtered', !!q && it.dataset.path.indexOf(q) === -1);
+    }
+
+    const folders = els.filelist.querySelectorAll('.folder');
+    for (let i = folders.length - 1; i >= 0; i--) {
+      const folder = folders[i];
+      folder.classList.toggle('filtered',
+        !!q && !folder.querySelector('.fileitem:not(.filtered)'));
     }
   }
 
@@ -393,6 +524,7 @@
     const next = els.filelist.querySelector('.fileitem[data-file="' + id + '"]');
     if (next) {
       next.classList.add('active');
+      revealFile(next);
       next.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -550,6 +682,25 @@
       buttons[i].setAttribute('aria-pressed',
         buttons[i].dataset.mode === state.mode ? 'true' : 'false');
     }
+  }
+
+  function updateDiffButtons() {
+    document.documentElement.dataset.diff = state.diffMode;
+    if (!els.diffseg) return;
+    const buttons = els.diffseg.querySelectorAll('button');
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute('aria-pressed',
+        buttons[i].dataset.diff === state.diffMode ? 'true' : 'false');
+    }
+  }
+
+  function setDiffMode(mode) {
+    if (mode !== 'syntax') mode = 'text';
+    if (mode === state.diffMode) return;
+    state.diffMode = mode;
+    LS.set('pd-diff', mode);
+    updateDiffButtons();
+    if (state.stats && state.list) state.list.update();
   }
 
   function updateWrapButton() {
@@ -772,6 +923,11 @@
       if (btn) setMode(btn.dataset.mode);
     });
 
+    els.diffseg.addEventListener('click', function (e) {
+      const btn = e.target.closest('button[data-diff]');
+      if (btn) setDiffMode(btn.dataset.diff);
+    });
+
     els.btnWrap.addEventListener('click', function () { setWrap(!state.wrap); });
     els.btnShare.addEventListener('click', share);
     els.btnNew.addEventListener('click', showEmpty);
@@ -806,6 +962,14 @@
 
     /* sidebar */
     els.filelist.addEventListener('click', function (e) {
+      const folderBtn = e.target.closest('.folderitem');
+      if (folderBtn) {
+        const wrap = folderBtn.parentElement;
+        if (wrap && wrap.classList.contains('folder')) {
+          setFolderCollapsed(wrap, !wrap.classList.contains('collapsed'));
+        }
+        return;
+      }
       const item = e.target.closest('.fileitem');
       if (!item) return;
       scrollToFile(Number(item.dataset.file));
@@ -949,6 +1113,7 @@
       switch (e.key) {
         case 's': if (state.stats) { e.preventDefault(); setMode('split'); } break;
         case 'u': if (state.stats) { e.preventDefault(); setMode('unified'); } break;
+        case 'd': if (state.stats) { e.preventDefault(); setDiffMode(state.diffMode === 'syntax' ? 'text' : 'syntax'); } break;
         case 'w': if (state.stats) { e.preventDefault(); setWrap(!state.wrap); } break;
         case 't': e.preventDefault(); toggleTheme(); break;
         case '/': if (state.stats) { e.preventDefault(); els.search.focus(); els.search.select(); } break;
@@ -1009,6 +1174,7 @@
     } else {
       state.wrap = !!(window.matchMedia && matchMedia('(max-width: 760px)').matches);
     }
+    state.diffMode = LS.get('pd-diff') === 'syntax' ? 'syntax' : 'text';
 
     /* platform-specific modifier hints */
     const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1019,6 +1185,7 @@
 
     bind();
     updateModeButtons();
+    updateDiffButtons();
     updateWrapButton();
 
     state.list.setItems([]);
